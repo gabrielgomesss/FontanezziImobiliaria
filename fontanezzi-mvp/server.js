@@ -265,6 +265,27 @@ const routes=async(req,res,path,method,u)=>{
  if(path==='/api/dashboard' &&method==='GET'){
   auth(u,['admin','broker']);return json(res,200,{properties:db.prepare('SELECT COUNT(*) n FROM properties').get().n,rented:db.prepare("SELECT COUNT(*) n FROM properties WHERE status='rented'").get().n,available:db.prepare("SELECT COUNT(*) n FROM properties WHERE status='available'").get().n,received:db.prepare("SELECT COALESCE(SUM(amount),0) n FROM payments WHERE status='paid' AND substr(paid_at,1,7)=strftime('%Y-%m','now')").get().n,late:db.prepare("SELECT COUNT(*) n FROM payments WHERE status='pending' AND due_date<date('now')").get().n,transfers:db.prepare("SELECT COUNT(*) n FROM transfers WHERE status='awaiting_approval'").get().n});
  }
+ // Central contact directory: keep existing identities and property-specific records separate.
+ if(path==='/api/contacts'&&method==='GET'){
+  auth(u,['admin','broker']);return json(res,200,db.prepare(`SELECT 'person' source,id,name,kind,document,phone,email FROM people UNION ALL SELECT 'property' source,id,name,role kind,document,phone,email FROM property_contacts ORDER BY name COLLATE NOCASE`).all());
+ }
+ const contactDetail=path.match(/^\/api\/contacts\/(person|property)\/(\d+)$/);
+ if(contactDetail&&method==='GET'){
+  auth(u,['admin','broker']);const pid=id(contactDetail[2]);
+  if(contactDetail[1]==='property'){
+   const person=db.prepare('SELECT * FROM property_contacts WHERE id=?').get(pid);if(!person)err(404,'Contato não encontrado');
+   const properties=db.prepare('SELECT id,code,title,address,complement,city FROM properties WHERE id=?').all(person.property_id).map(p=>({...p,relationship:person.role}));
+   return json(res,200,{person,properties,contracts:[]});
+  }
+  const person=db.prepare('SELECT * FROM people WHERE id=?').get(pid);if(!person)err(404,'Contato não encontrado');
+  const contracts=db.prepare(`SELECT c.id,c.property_id,c.start_date,c.end_date,c.rent,c.status,c.rent_due_day,p.title property_title,p.code,p.address,p.complement,p.city,
+   c.tenant_id=? AS is_tenant, EXISTS(SELECT 1 FROM contract_owners co WHERE co.contract_id=c.id AND co.person_id=?) AS is_owner,
+   (p.owner_id=? AND NOT EXISTS(SELECT 1 FROM contract_owners co WHERE co.contract_id=c.id)) AS inferred_owner
+   FROM contracts c JOIN properties p ON p.id=c.property_id WHERE c.tenant_id=? OR EXISTS(SELECT 1 FROM contract_owners co WHERE co.contract_id=c.id AND co.person_id=?) OR (p.owner_id=? AND NOT EXISTS(SELECT 1 FROM contract_owners co WHERE co.contract_id=c.id)) ORDER BY c.start_date DESC,c.id DESC`).all(pid,pid,pid,pid,pid,pid);
+  const properties=db.prepare('SELECT id,code,title,address,complement,city FROM properties WHERE owner_id=? ORDER BY title').all(pid).map(p=>({...p,relationship:'Proprietário cadastrado'}));
+  for(const c of contracts){if(!properties.some(p=>p.id===c.property_id))properties.push({id:c.property_id,code:c.code,title:c.property_title,address:c.address,complement:c.complement,city:c.city,relationship:'Via contrato'});}
+  return json(res,200,{person,contracts,properties});
+ }
  if(path==='/api/people'&&method==='GET'){auth(u,['admin','broker']);return json(res,200,db.prepare(`SELECT pe.*, (SELECT json_group_array(json_object('property_id',z.property_id,'title',z.title,'code',z.code,'start_date',z.start_date,'end_date',z.end_date,'status',z.status)) FROM (SELECT DISTINCT c.property_id,p.title,p.code,c.start_date,c.end_date,c.status FROM contracts c JOIN properties p ON p.id=c.property_id WHERE c.tenant_id=pe.id ORDER BY c.start_date DESC) z) AS linked_properties FROM people pe ORDER BY pe.id DESC LIMIT 500`).all())}
  if(path==='/api/people'&&method==='POST'){
   auth(u,['admin']);const b=await body(req),name=str(b.name,160),kind=en(b.kind,['owner','tenant','other']),document=str(b.document||'',20,false),phone=str(b.phone||'',30,false),email=str(b.email||'',254,false);
