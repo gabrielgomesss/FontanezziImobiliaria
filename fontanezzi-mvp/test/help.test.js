@@ -1,0 +1,7 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {topicsFor,searchHelp,fieldHelp} from '../public/help.js';
+import {readFileSync} from 'node:fs';
+test('Ajuda respeita perfis e não apresenta instruções administrativas ao inquilino ou corretor',()=>{assert.deepEqual(topicsFor('tenant').map(t=>t.id),['start','tenant']);assert.equal(topicsFor('broker').some(t=>['billing','integrations','rental'].includes(t.id)),false);assert.equal(topicsFor('broker').flatMap(t=>t.steps).some(s=>s.includes('Novo contrato')),false);assert.equal(topicsFor('admin').some(t=>t.id==='rental'),true);assert.deepEqual(topicsFor('unknown'),[])});
+test('Pesquisa ignora acentos e respeita perfil inclusive nas perguntas frequentes',()=>{assert.ok(searchHelp('admin','cobrancas').topics.some(t=>t.id==='billing'));assert.equal(searchHelp('tenant','D4Sign').faq.length,0);assert.equal(searchHelp('admin','D4Sign').faq.length,1);assert.equal(searchHelp('admin','xyz123').topics.length,0);assert.ok(fieldHelp.cep)});
+test('Central, tutorial e arquivo estático conectados à aplicação',()=>{const app=readFileSync(new URL('../public/app.js',import.meta.url),'utf8'),server=readFileSync(new URL('../server.js',import.meta.url),'utf8');assert.match(app,/\['help','\?','Central de Ajuda'\]/);assert.match(app,/if\(view==='help'\)\{renderHelp\(\);return\}/);assert.match(app,/maybeHelpTour\(\);/);assert.match(app,/localStorage\.setItem\(key,'1'\)/);assert.match(server,/'app.js','help.js','style.css'/)});

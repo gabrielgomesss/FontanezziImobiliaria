@@ -182,7 +182,15 @@ const num=(v,min=0,max=1e12)=>{if(typeof v!=='number'||!Number.isFinite(v)||v<mi
 const en=(v,values)=>values.includes(v)?v:err(400,'Opção inválida');
 const date=v=>{if(typeof v!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(v))err(400,'Data inválida');const d=new Date(v+'T00:00:00Z');if(Number.isNaN(d.getTime())||d.toISOString().slice(0,10)!==v)err(400,'Data inválida');return v};
 const id=v=>{const n=Number(v);if(!Number.isSafeInteger(n)||n<=0)err(400,'Identificador inválido');return n};
-const audit=(u,a,e,i)=>db.prepare('INSERT INTO audit(actor,action,entity,entity_id) VALUES(?,?,?,?)').run(u,a,e,i);
+if(!db.prepare('PRAGMA table_info(audit)').all().some(x=>x.name==='description'))db.exec('ALTER TABLE audit ADD COLUMN description TEXT');
+const personLabel=k=>({owner:'Proprietário',tenant:'Inquilino',other:'Contato'}[k]||'Contato');
+const audit=(u,a,e,i,description=null)=>{
+ if(e==='people'||e==='users'){
+  const person=db.prepare(e==='people'?'SELECT name,kind FROM people WHERE id=?':'SELECT name FROM users WHERE id=?').get(i);
+  if(person&&!description)description=`${e==='users'?'Usuário':personLabel(person.kind)} (${person.name}) ${a==='create'?'criado':a==='update'||a==='edit'?'alterado':a==='change_role'?'com perfil alterado':a==='password_change'?'com senha alterada':'com redefinição de senha solicitada'}`;
+ }
+ return db.prepare('INSERT INTO audit(actor,action,entity,entity_id,description) VALUES(?,?,?,?,?)').run(u,a,e,i,description);
+};
 const cookie=req=>Object.fromEntries((req.headers.cookie||'').split(';').map(x=>x.trim().split('=')));
 const user=req=>{const token=cookie(req).session;if(!token)return null;return db.prepare('SELECT u.id,u.name,u.email,u.role,u.person_id,s.csrf FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires>?').get(sha(token),Date.now())||null};
 const auth=(u,roles)=>{if(!u)err(401,'Faça login');if(roles&&!roles.includes(u.role))err(403,'Acesso não autorizado')};
@@ -308,7 +316,7 @@ const routes=async(req,res,path,method,u)=>{
    if(k==='email'&&v&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v))err(400,'E-mail inválido');
    changes.push(k+'=?');values.push(v);
   }
-  if(!changes.length)err(400,'Nenhuma alteração');db.prepare(`UPDATE people SET ${changes.join(',')} WHERE id=?`).run(...values,pid);audit(u.id,'update','people',pid);return json(res,200,{ok:true});
+  if(!changes.length)err(400,'Nenhuma alteração');db.prepare(`UPDATE people SET ${changes.join(',')} WHERE id=?`).run(...values,pid);audit(u.id,'update','people',pid);const person=db.prepare('SELECT name FROM people WHERE id=?').get(pid);const links=db.prepare(`SELECT id,owner_id=? OR EXISTS(SELECT 1 FROM contracts c JOIN contract_owners co ON co.contract_id=c.id WHERE c.property_id=p.id AND co.person_id=?) AS is_owner, EXISTS(SELECT 1 FROM contracts c WHERE c.property_id=p.id AND c.tenant_id=?) AS is_tenant FROM properties p WHERE owner_id=? OR id IN (SELECT property_id FROM contracts WHERE tenant_id=? UNION SELECT c.property_id FROM contracts c JOIN contract_owners co ON co.contract_id=c.id WHERE co.person_id=?)`).all(pid,pid,pid,pid,pid,pid);for(const link of links){const label=link.is_owner&&link.is_tenant?'Proprietário e inquilino':link.is_owner?'Proprietário':'Inquilino';audit(u.id,'update_linked_person','properties',link.id,`${label} (${person.name}) alterado`);}return json(res,200,{ok:true});
  }
  if(path==='/api/properties'&&method==='GET'){
   auth(u,['admin','broker']);return json(res,200,db.prepare('SELECT p.*,o.name owner_name FROM properties p LEFT JOIN people o ON o.id=p.owner_id ORDER BY p.id DESC LIMIT 500').all());
@@ -320,10 +328,10 @@ const routes=async(req,res,path,method,u)=>{
  }
  const pm=path.match(/^\/api\/properties\/(\d+)$/);
  if(pm&&method==='PATCH'){
-  auth(u,['admin']);const b=await body(req),pid=id(pm[1]);exists('properties',pid);
+  auth(u,['admin']);const b=await body(req),pid=id(pm[1]);exists('properties',pid);const previousOwner=db.prepare('SELECT owner_id FROM properties WHERE id=?').get(pid).owner_id;
   const fields=['title','address','city','type','purpose','ownership','owner_id','rent','status','published','description','cep','public_description','complement'];const update=[];const vals=[];
   for(const k of fields)if(Object.hasOwn(b,k)){let v=b[k];if(['title','address','city','type','description','public_description','complement'].includes(k))v=str(v,k==='public_description'?3000:k==='description'?2000:k==='complement'?120:250,!['description','public_description','complement'].includes(k));if(k==='cep')v=cep(v);if(k==='type')v=en(v,['Casa','Apartamento','Galpão','Salão','Outros']);if(k==='purpose')v=en(v,['rent','sale']);if(k==='ownership')v=en(v,['own','third']);if(k==='status')v=en(v,['available','rented','inactive']);if(k==='owner_id'){v=v?id(v):null;if(v)exists('people',v)}if(k==='rent')v=num(v);if(k==='published')v=v===true?1:0;update.push(k+'=?');vals.push(v)}
-  if(!update.length)err(400,'Nenhuma alteração');db.prepare(`UPDATE properties SET ${update.join(',')} WHERE id=?`).run(...vals,pid);audit(u.id,'update','properties',pid);return json(res,200,{ok:true});
+  if(!update.length)err(400,'Nenhuma alteração');db.prepare(`UPDATE properties SET ${update.join(',')} WHERE id=?`).run(...vals,pid);audit(u.id,'update','properties',pid);if(Object.hasOwn(b,'owner_id')&&previousOwner!==(b.owner_id?Number(b.owner_id):null)){const owner=db.prepare('SELECT o.name FROM properties p LEFT JOIN people o ON o.id=p.owner_id WHERE p.id=?').get(pid);audit(u.id,'set_owner','properties',pid,owner?.name?`Proprietário (${owner.name}) definido`:'Proprietário desvinculado');}return json(res,200,{ok:true});
  }
  if(pm&&method==='DELETE'){
   auth(u,['admin']);const pid=id(pm[1]);exists('properties',pid);
@@ -338,7 +346,7 @@ const routes=async(req,res,path,method,u)=>{
   auth(u,['admin','broker']);const pid=id(detail[1]);const property=db.prepare('SELECT p.*,o.name owner_name FROM properties p LEFT JOIN people o ON o.id=p.owner_id WHERE p.id=?').get(pid);if(!property)err(404,'Imóvel não encontrado');if(u.role!=='admin'){delete property.canalpro_enabled;delete property.canalpro_reference;}return json(res,200,{property,contracts:db.prepare('SELECT c.*,t.name tenant_name FROM contracts c LEFT JOIN people t ON t.id=c.tenant_id WHERE c.property_id=? ORDER BY c.id DESC').all(pid),payments:db.prepare('SELECT p.* FROM payments p JOIN contracts c ON c.id=p.contract_id WHERE c.property_id=? ORDER BY p.id DESC').all(pid),inspections:db.prepare('SELECT i.*,u.name author FROM inspections i JOIN users u ON u.id=i.created_by WHERE i.property_id=? ORDER BY i.id DESC').all(pid),images:db.prepare('SELECT id,mime FROM property_images WHERE property_id=? ORDER BY id DESC').all(pid),leads:db.prepare('SELECT id,name,email,phone,message,created_at FROM public_leads WHERE property_id=? ORDER BY id DESC LIMIT 100').all(pid),audit:db.prepare("SELECT a.*,u.name actor_name FROM audit a LEFT JOIN users u ON u.id=a.actor WHERE (a.entity='properties' AND a.entity_id=?) OR (a.entity='contracts' AND a.entity_id IN (SELECT id FROM contracts WHERE property_id=?)) ORDER BY a.id DESC LIMIT 100").all(pid,pid),adjustments:db.prepare("SELECT a.*, (SELECT group_concat(n.channel || ': ' || n.status, ', ') FROM adjustment_notifications n WHERE n.adjustment_id=a.id) notification_status FROM adjustments a JOIN contracts c ON c.id=a.contract_id WHERE c.property_id=? ORDER BY a.id DESC").all(pid),extra_contacts:db.prepare('SELECT * FROM property_contacts WHERE property_id=? ORDER BY id DESC').all(pid),contacts:db.prepare("SELECT 'Proprietário' kind,o.name,o.document,o.phone,o.email FROM properties p JOIN people o ON o.id=p.owner_id WHERE p.id=? UNION ALL SELECT 'Inquilino',t.name,t.document,t.phone,t.email FROM contracts c LEFT JOIN people t ON t.id=c.tenant_id WHERE c.property_id=? AND c.tenant_id IS NOT NULL ORDER BY kind,name").all(pid,pid)});
  }
  const contactPost=path.match(/^\/api\/properties\/(\d+)\/contacts$/);
- if(contactPost&&method==='POST'){auth(u,['admin']);const pid=id(contactPost[1]);exists('properties',pid);const b=await body(req),name=str(b.name,160),role=str(b.role,80),phone=str(b.phone||'',30,false),email=str(b.email||'',254,false),document=str(b.document||'',20,false);if(email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))err(400,'Informe um e-mail válido');if(document&&!validDocument(document))err(400,'CPF/CNPJ do contato inválido');const r=db.prepare('INSERT INTO property_contacts(property_id,name,role,phone,email,document) VALUES(?,?,?,?,?,?)').run(pid,name,role,phone,email,document);audit(u.id,'create_contact','properties',pid);return json(res,201,{id:Number(r.lastInsertRowid)})}
+ if(contactPost&&method==='POST'){auth(u,['admin']);const pid=id(contactPost[1]);exists('properties',pid);const b=await body(req),name=str(b.name,160),role=str(b.role,80),phone=str(b.phone||'',30,false),email=str(b.email||'',254,false),document=str(b.document||'',20,false);if(email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))err(400,'Informe um e-mail válido');if(document&&!validDocument(document))err(400,'CPF/CNPJ do contato inválido');const r=db.prepare('INSERT INTO property_contacts(property_id,name,role,phone,email,document) VALUES(?,?,?,?,?,?)').run(pid,name,role,phone,email,document);audit(u.id,'create_contact','properties',pid,`${/^(inquilino|locatário)$/i.test(role)?'Inquilino':/^(proprietário|locador)$/i.test(role)?'Proprietário':'Contato'} (${name}) criado`);return json(res,201,{id:Number(r.lastInsertRowid)})}
  const contractDetail=path.match(/^\/api\/contracts\/(\d+)$/);
  if(contractDetail&&method==='GET'){auth(u);const cid=id(contractDetail[1]);const c=db.prepare('SELECT c.*,p.title property_title,p.address,p.city,t.name tenant_name,t.document tenant_document,t.phone tenant_phone,t.email tenant_email FROM contracts c JOIN properties p ON p.id=c.property_id LEFT JOIN people t ON t.id=c.tenant_id WHERE c.id=?').get(cid);if(!c)err(404,'Contrato não encontrado');if(u.role==='tenant'&&!tenantContractAllowed(u,c.id,c.tenant_id))err(403,'Este contrato não pertence ao seu usuário');const tenant=db.prepare('SELECT rg,nationality,profession FROM people WHERE id=?').get(c.tenant_id);return json(res,200,{...c,tenant_rg:tenant?.rg||'',tenant_nationality:tenant?.nationality||'',tenant_profession:tenant?.profession||'',owners:contractOwners(cid)})}
  const adjustmentEdit=path.match(/^\/api\/adjustments\/(\d+)$/);
@@ -486,7 +494,7 @@ const routes=async(req,res,path,method,u)=>{
   const tenantId=b.tenant_id===null||b.tenant_id===''||b.tenant_id===undefined?null:id(b.tenant_id);
   if(tenantId){const person=db.prepare('SELECT kind FROM people WHERE id=?').get(tenantId);if(!person||person.kind!=='tenant')err(400,'Selecione uma pessoa cadastrada como inquilino');}
   db.prepare('UPDATE contracts SET start_date=?,end_date=?,rent=?,index_name=?,admin_fee_type=?,admin_fee=?,transfer_mode=?,status=?,tenant_id=? WHERE id=?').run(start,end,rent,index,feeType,fee,mode,status,tenantId,cid);
-  audit(u.id,'edit_contract','contracts',cid);return json(res,200,{ok:true,id:cid});
+  audit(u.id,'edit_contract','contracts',cid);if(old.tenant_id!==tenantId){const tenant=tenantId?db.prepare('SELECT name FROM people WHERE id=?').get(tenantId):null;audit(u.id,'change_tenant','contracts',cid,tenant?`Inquilino (${tenant.name}) vinculado ao contrato nº ${cid}`:`Inquilino removido do contrato nº ${cid}`);}return json(res,200,{ok:true,id:cid});
  }
  const chargePreview=path.match(/^\/api\/payments\/(\d+)\/charges$/);
  if(chargePreview&&method==='GET'){
@@ -522,7 +530,7 @@ const server=http.createServer(async(req,res)=>{try{
  if(path==='/healthz'&&req.method==='GET')return json(res,200,{status:'ok'});
  if(path.startsWith('/api/'))return await routes(req,res,path,req.method,user(req));
  if(req.method!=='GET')err(405,'Método não permitido');
- const file=path==='/'?'index.html':path.slice(1);if(!['index.html','app.js','style.css'].includes(file))err(404,'Arquivo não encontrado');
+ const file=path==='/'?'index.html':path.slice(1);if(!['index.html','app.js','help.js','style.css'].includes(file))err(404,'Arquivo não encontrado');
  const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8'};res.writeHead(200,{'Content-Type':types[extname(file)],'Cache-Control':'no-store'});res.end(await readFile(join(ROOT,file)));
  }catch(e){if(e.code?.startsWith('SQLITE_CONSTRAINT'))return json(res,409,{error:'Registro duplicado ou relacionamento inválido'});console.error(e.status?e.message:e);json(res,e.status||500,{error:e.status?e.message:'Erro interno'})}});
 try{console.log('Cobranças internas recorrentes geradas:',runRecurring())}catch(e){console.error('Erro na rotina recorrente:',e)}
