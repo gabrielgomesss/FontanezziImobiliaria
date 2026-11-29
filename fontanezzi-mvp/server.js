@@ -267,7 +267,12 @@ const routes=async(req,res,path,method,u)=>{
  }
  // Central contact directory: keep existing identities and property-specific records separate.
  if(path==='/api/contacts'&&method==='GET'){
-  auth(u,['admin','broker']);return json(res,200,db.prepare(`SELECT 'person' source,id,name,kind,document,phone,email FROM people UNION ALL SELECT 'property' source,id,name,role kind,document,phone,email FROM property_contacts ORDER BY name COLLATE NOCASE`).all());
+  auth(u,['admin','broker']);return json(res,200,db.prepare(`SELECT 'person' source,pe.id,pe.name,pe.kind,pe.document,pe.phone,pe.email,
+   (pe.kind='owner' OR EXISTS(SELECT 1 FROM properties p WHERE p.owner_id=pe.id) OR EXISTS(SELECT 1 FROM contract_owners co WHERE co.person_id=pe.id)) AS is_owner,
+   (pe.kind='tenant' OR EXISTS(SELECT 1 FROM contracts c WHERE c.tenant_id=pe.id)) AS is_tenant
+   FROM people pe UNION ALL SELECT 'property' source,id,name,role kind,document,phone,email,
+   lower(trim(role)) IN ('owner','proprietário','proprietária','proprietario','proprietaria','locador','locadora'),
+   lower(trim(role)) IN ('tenant','inquilino','inquilina','locatário','locatária','locatario','locataria') FROM property_contacts ORDER BY name COLLATE NOCASE`).all());
  }
  const contactDetail=path.match(/^\/api\/contacts\/(person|property)\/(\d+)$/);
  if(contactDetail&&method==='GET'){
