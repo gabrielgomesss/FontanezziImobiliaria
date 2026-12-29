@@ -33,3 +33,11 @@ test('contract layout keeps expense details without redundant monthly summary',(
  assert.match(app,/modal expense-dialog/);
  assert.match(app,/panel expense-series-card/);
 });
+
+test('rent total includes only noncancelled extras for selected month',()=>{
+ const fn=app.slice(app.indexOf('function rentTotal('),app.indexOf('function rentMonth('));
+ const total=new Function(fn+';return rentTotal')();
+ assert.equal(total({rent:1000},[{due_date:'2027-01-10',amount_cents:5000},{due_date:'2027-01-10',amount_cents:3000,payment_id:1},{due_date:'2027-02-10',amount_cents:5000},{due_date:'2027-01-10',amount_cents:9000,cancelled:1}],'2027-01'),1080);
+ assert.equal(total({rent:1000},[],'2027-01'),1000);
+ assert.match(app,/id="rentTotalMonth"/);
+});

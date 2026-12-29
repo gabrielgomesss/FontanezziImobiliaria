@@ -122,3 +122,5 @@
 .expense-dialog td:first-child{white-space:normal;min-width:140px;overflow-wrap:anywhere}
 @media(max-width:750px){.contract-detail-panel,.contract-extras{padding:16px}.contract-detail-panel .detailgrid{grid-template-columns:repeat(2,minmax(0,1fr))}.expense-overlay{padding:12px}.expense-dialog{padding:18px;max-height:calc(100dvh - 24px)}.expense-dialog #repeatFields:not([hidden]){grid-template-columns:1fr}.contract-extras .panelhead .btn{width:100%}}
 @media(max-width:480px){.contract-detail-panel .detailgrid{grid-template-columns:1fr}.expense-dialog .actions .btn{flex:1 1 100px}}
+
+.rent-month-label{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:8px 0;font-size:12px}.rent-month-label input{min-width:0;max-width:100%;padding:5px;font:inherit}
