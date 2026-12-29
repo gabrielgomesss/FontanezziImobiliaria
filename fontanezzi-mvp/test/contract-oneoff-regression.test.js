@@ -23,3 +23,13 @@ test('saving from contract refreshes the same page without reopening the modal',
  assert.match(expenses,/if\(onSaved\)\{if\(contractPage===cid\)await onSaved\(\)\}else\{await load\(\)/);
  assert.match(expenses,/collection_mode:b.collection_mode/);
 });
+
+test('contract layout keeps expense details without redundant monthly summary',()=>{
+ const panel=app.slice(app.indexOf('function rentExtrasPanel'),app.indexOf('async function showContract(cid)'));
+ assert.doesNotMatch(panel,/Resumo por competência/);
+ assert.match(panel,/Categoria.*Descrição.*Competência.*Valor.*Situação/);
+ assert.match(app,/contract-detail-panel/);
+ assert.match(app,/modalbg expense-overlay/);
+ assert.match(app,/modal expense-dialog/);
+ assert.match(app,/panel expense-series-card/);
+});

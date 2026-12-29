@@ -91,3 +91,34 @@
 
 .contract-detail-actions{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr));gap:10px}.contract-detail-actions .btn{white-space:normal;min-height:44px}
 .contract-extras{margin-top:18px}.contract-extras .panelhead{flex-wrap:wrap;gap:12px}.contract-extras h3{margin:20px 0 10px}.contract-extras .tablewrap{overflow-x:auto}.contract-extras td{overflow-wrap:anywhere}.contract-detail-actions{margin-top:16px}
+
+/* Contratos: espaçamento local, sem alterar outros painéis. */
+.contract-back{margin-bottom:16px}
+.contract-detail-panel{padding:24px;min-width:0}
+.contract-detail-panel .detailgrid{padding:0;gap:12px}
+.contract-detail-panel .detailitem{min-width:0;overflow-wrap:anywhere}
+.contract-detail-panel .note{padding:0;margin:20px 0;line-height:1.5}
+.contract-detail-actions{margin:0;padding-top:18px;border-top:1px solid #e2e4e8}
+.contract-extras{padding:24px;min-width:0}
+.contract-extras .panelhead{padding:0 0 18px}
+.contract-extras .tablewrap{padding:0}
+.contract-extras td:nth-child(2){white-space:normal;min-width:140px;overflow-wrap:anywhere}
+.expense-overlay{align-items:flex-start;overflow-y:auto;padding:24px}
+.expense-dialog{width:min(920px,100%);max-height:calc(100dvh - 48px);margin:auto;padding:28px;overscroll-behavior:contain;scrollbar-gutter:stable}
+.expense-dialog h2{margin:0 0 12px;overflow-wrap:anywhere}
+.expense-dialog .note{padding:0;margin:0 0 16px;line-height:1.5}
+.expense-dialog .formgrid{gap:18px}
+.expense-dialog .field{min-width:0}
+.expense-dialog #repeatFields{grid-column:1/-1}
+.expense-dialog #repeatFields:not([hidden]){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.expense-dialog #repeatFields .note{grid-column:1/-1;margin:0}
+.expense-dialog .actions{flex-wrap:wrap;margin:20px 0 0}
+.expense-dialog #expenseError:empty{display:none}
+.expense-dialog #expenseError:not(:empty){color:#b00013;overflow-wrap:anywhere}
+.expense-dialog .expense-series-card{padding:18px;margin-top:16px;overflow-wrap:anywhere}
+.expense-dialog .expense-series-card .btn{margin:4px 6px 0 0;white-space:normal}
+.expense-dialog h3{margin:24px 0 12px}
+.expense-dialog .tablewrap{padding:0;overflow-x:auto}
+.expense-dialog td:first-child{white-space:normal;min-width:140px;overflow-wrap:anywhere}
+@media(max-width:750px){.contract-detail-panel,.contract-extras{padding:16px}.contract-detail-panel .detailgrid{grid-template-columns:repeat(2,minmax(0,1fr))}.expense-overlay{padding:12px}.expense-dialog{padding:18px;max-height:calc(100dvh - 24px)}.expense-dialog #repeatFields:not([hidden]){grid-template-columns:1fr}.contract-extras .panelhead .btn{width:100%}}
+@media(max-width:480px){.contract-detail-panel .detailgrid{grid-template-columns:1fr}.expense-dialog .actions .btn{flex:1 1 100px}}
