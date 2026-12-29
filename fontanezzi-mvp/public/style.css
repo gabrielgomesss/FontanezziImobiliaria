@@ -90,3 +90,4 @@
 @media(max-width:600px){.finance-heading-actions{width:100%;margin-left:0;justify-content:flex-start}.finance-heading-actions .btn{flex:1 1 150px}}
 
 .contract-detail-actions{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr));gap:10px}.contract-detail-actions .btn{white-space:normal;min-height:44px}
+.contract-extras{margin-top:18px}.contract-extras .panelhead{flex-wrap:wrap;gap:12px}.contract-extras h3{margin:20px 0 10px}.contract-extras .tablewrap{overflow-x:auto}.contract-extras td{overflow-wrap:anywhere}.contract-detail-actions{margin-top:16px}
